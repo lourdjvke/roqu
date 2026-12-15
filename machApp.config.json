@@ -11,6 +11,7 @@
     "haptics": true,
     "externalLinksInBrowser": true,
     "allowZoom": false,
+    "orientation": "portrait",
     "defaultOrientation": "portrait",
     "fullscreen": false,
     "drawUnderStatusBar": true
@@ -38,9 +39,22 @@
     "subtitle": "Find your person, on your terms",
     "durationMs": 900
   },
-  "widgetCount": 0,
+  "widgetCount": 1,
   "widget": {
-    "enabled": false
+    "enabled": true,
+    "mode": "image",
+    "size": "4x2",
+    "targetCellWidth": 4,
+    "targetCellHeight": 2,
+    "cornerRadius": 22,
+    "edgeStyle": "smooth",
+    "cornerStyle": "smooth",
+    "border": false,
+    "title": "Roqu",
+    "subtitle": "Find your person, on your terms",
+    "accentColor": "#7476F2",
+    "backgroundColor": "#0E0E10",
+    "textColor": "#FFFFFF"
   },
   "bridges": {
     "enabled": [
@@ -48,7 +62,8 @@
       "share",
       "system",
       "display",
-      "device"
+      "device",
+      "widget"
     ],
     "permissionsPromptMode": "on_demand",
     "permissionsPromptOnDemand": true
