@@ -39,7 +39,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
       {/* Soft atmospheric gradient wash bleeding behind the liquid glass dock */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 bottom-0 h-[150px] bg-gradient-to-t from-[#F6F6F8] via-[#F6F6F8]/78 to-transparent dark:from-[#0E0E10] dark:via-[#0E0E10]/82 dark:to-transparent"
+        className="pointer-events-none fixed inset-x-0 bottom-0 h-[150px] bg-gradient-to-t from-[#fafafa] via-[#fafafa]/82 to-transparent dark:from-[#0E0E10] dark:via-[#0E0E10]/82 dark:to-transparent"
       />
 
       <div className="relative z-10 w-full max-w-[460px] mx-auto flex flex-col items-stretch gap-3">
