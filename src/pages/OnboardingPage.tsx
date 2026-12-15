@@ -58,12 +58,12 @@ export const OnboardingPage: React.FC = () => {
       return;
     }
 
-    // Final slide: trigger dramatic upward liquid surge before entering the router destination
+    // Final slide: trigger upward liquid surge and enter main app directly
     setSurgeCount((c) => c + 1);
     setIsLeaving(true);
     window.setTimeout(() => {
-      navigate(ROUTES.ENTER);
-    }, 360);
+      navigate(ROUTES.TIMELINE);
+    }, 280);
   }, [activeIndex, goToSlide, isLastSlide, isLeaving, navigate]);
 
   // Keyboard navigation support
