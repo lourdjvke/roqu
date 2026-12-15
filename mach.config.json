@@ -1,0 +1,7 @@
+{
+  "framework": "react",
+  "buildCommand": "npm run build",
+  "rootDirectory": ".",
+  "outputDirectory": "dist",
+  "apkBranch": "main"
+}
