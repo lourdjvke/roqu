@@ -5,6 +5,21 @@ import avatarMatta from '../assets/images/avatar_matta_1797292963348.jpg';
 import coverEmerald from '../assets/images/cover_spark_1_1797292961945.jpg';
 import coverSunlit from '../assets/images/cover_spark_2_1797292963767.jpg';
 
+export interface ProfileQuote {
+  id: string;
+  prompt: string;
+  quote: string;
+  accent: string;
+}
+
+export interface LookingForBadge {
+  label: string;
+  lightBg: string;
+  lightColor: string;
+  darkBg: string;
+  darkColor: string;
+}
+
 export interface UserProfile {
   id: string;
   name: string;
@@ -21,6 +36,9 @@ export interface UserProfile {
   };
   commonCount: number;
   mutualAvatars: string[];
+  quotes: ProfileQuote[];
+  lookingFor: LookingForBadge[];
+  tags: string[];
   isCurrentUser?: boolean;
 }
 
@@ -103,6 +121,37 @@ export const COVERS = {
   sunlit: coverSunlit,
 } as const;
 
+const SHARED_LOOKING_FOR: LookingForBadge[] = [
+  {
+    label: 'Deep chats',
+    lightBg: '#FFE3F0',
+    lightColor: '#D1337A',
+    darkBg: 'rgba(244, 91, 154, 0.18)',
+    darkColor: '#FF85BA',
+  },
+  {
+    label: 'Slow dates',
+    lightBg: '#FFE9D2',
+    lightColor: '#C55F0A',
+    darkBg: 'rgba(240, 128, 48, 0.18)',
+    darkColor: '#FFA666',
+  },
+  {
+    label: 'Late-night audio',
+    lightBg: '#D6F5EE',
+    lightColor: '#0E9078',
+    darkBg: 'rgba(46, 196, 182, 0.18)',
+    darkColor: '#5EE6D9',
+  },
+  {
+    label: 'Open vibes',
+    lightBg: '#DBEEFE',
+    lightColor: '#1272C4',
+    darkBg: 'rgba(56, 163, 241, 0.18)',
+    darkColor: '#6BC2FF',
+  },
+];
+
 export const PROFILES: Record<string, UserProfile> = {
   rodrimarcel01: {
     id: 'rodrimarcel01',
@@ -120,6 +169,28 @@ export const PROFILES: Record<string, UserProfile> = {
     },
     commonCount: 327,
     mutualAvatars: [AVATARS.clara, AVATARS.matt, AVATARS.matta],
+    quotes: [
+      {
+        id: 'q1',
+        prompt: 'Honestly…',
+        quote: 'I am calm, but put on a late-night chapter and I will send a 4-minute voice note dissecting every pause.',
+        accent: '#7476F2',
+      },
+      {
+        id: 'q2',
+        prompt: 'My green flag',
+        quote: 'Starting completely unhurried — zero small talk, just one real thought worth staying up for.',
+        accent: '#F5E400',
+      },
+      {
+        id: 'q3',
+        prompt: 'Lowkey',
+        quote: 'Quiet in crowded rooms, dangerously honest when someone asks a question nobody else thought to ask.',
+        accent: '#2EC4B6',
+      },
+    ],
+    lookingFor: SHARED_LOOKING_FOR,
+    tags: ['🎧 Night owl', '🍜 Late-night ramen', '📚 Chapter notes', '🌶️ Honest takes'],
   },
   mattpickford: {
     id: 'mattpickford',
@@ -137,6 +208,22 @@ export const PROFILES: Record<string, UserProfile> = {
     },
     commonCount: 184,
     mutualAvatars: [AVATARS.rodri, AVATARS.clara, AVATARS.matta],
+    quotes: [
+      {
+        id: 'q1',
+        prompt: 'I am calm, but…',
+        quote: 'Give me good espresso and an unguarded story and I completely lose track of time.',
+        accent: '#F08030',
+      },
+      {
+        id: 'q2',
+        prompt: 'Best chemistry',
+        quote: 'Laughing over something tiny before realizing an hour just vanished.',
+        accent: '#7476F2',
+      },
+    ],
+    lookingFor: SHARED_LOOKING_FOR,
+    tags: ['☕ Espresso walks', '🎙️ Voice memos', '🌇 Golden hour', '💿 Vinyl'],
   },
   clararoy: {
     id: 'clararoy',
@@ -154,6 +241,22 @@ export const PROFILES: Record<string, UserProfile> = {
     },
     commonCount: 92,
     mutualAvatars: [AVATARS.matta, AVATARS.rodri, AVATARS.matt],
+    quotes: [
+      {
+        id: 'q1',
+        prompt: 'I am calm, but…',
+        quote: 'When a sentence feels true, I underline it three times and remember who sent it.',
+        accent: '#F45B9A',
+      },
+      {
+        id: 'q2',
+        prompt: 'On my terms',
+        quote: 'Warmth first, labels later — the best connections sneak up on you.',
+        accent: '#38A3F1',
+      },
+    ],
+    lookingFor: SHARED_LOOKING_FOR,
+    tags: ['✨ Quiet chemistry', '🌧️ Rainy drives', '📖 Marginalia', '🍵 Matcha'],
   },
   spixxjuanrrh0: {
     id: 'spixxjuanrrh0',
@@ -171,6 +274,28 @@ export const PROFILES: Record<string, UserProfile> = {
     },
     commonCount: 327,
     mutualAvatars: [AVATARS.rodri, AVATARS.clara, AVATARS.matt],
+    quotes: [
+      {
+        id: 'q1',
+        prompt: 'I am calm, but…',
+        quote: 'Once the right conversation starts after midnight, good luck getting me to log off.',
+        accent: '#F5E400',
+      },
+      {
+        id: 'q2',
+        prompt: 'Anonymous or open',
+        quote: 'Voice says everything a polished photo hides — start with how you think.',
+        accent: '#7476F2',
+      },
+      {
+        id: 'q3',
+        prompt: 'Currently',
+        quote: 'Protecting quiet space for the rare people who feel effortless to talk to.',
+        accent: '#2EC4B6',
+      },
+    ],
+    lookingFor: SHARED_LOOKING_FOR,
+    tags: ['🎧 Midnight chapters', '🌙 Calm energy', '💬 Deep banter', '✨ Real vibes'],
     isCurrentUser: true,
   },
 };

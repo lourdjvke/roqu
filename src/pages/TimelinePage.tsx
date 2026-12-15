@@ -23,7 +23,6 @@ import {
 } from '../data/communityData';
 import {
   getPostDiscussionRoute,
-  getProfileRoute,
   ROUTES,
 } from '../routes/routes';
 import { useTheme } from '../context/ThemeContext';
@@ -55,10 +54,12 @@ export const TimelinePage: React.FC = () => {
   const [isStoryLiked, setIsStoryLiked] = useState(false);
 
   const [sheetProfile, setSheetProfile] = useState<UserProfile | null>(null);
+  const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isComposeOpen, setIsComposeOpen] = useState(false);
   const [composeText, setComposeText] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const feedLayerRef = React.useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const metaTheme = document.querySelector('meta[name="theme-color"]');
@@ -66,6 +67,30 @@ export const TimelinePage: React.FC = () => {
       metaTheme.setAttribute('content', isDark ? '#121215' : '#F6F6F8');
     }
   }, [isDark]);
+
+  useEffect(() => {
+    const win = window as unknown as {
+      __machHandleAndroidBack?: () => boolean;
+    };
+    win.__machHandleAndroidBack = () => {
+      if (isComposeOpen) {
+        setIsComposeOpen(false);
+        return true;
+      }
+      if (isMenuOpen) {
+        setIsMenuOpen(false);
+        return true;
+      }
+      if (isSheetOpen) {
+        setIsSheetOpen(false);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      delete win.__machHandleAndroidBack;
+    };
+  }, [isComposeOpen, isMenuOpen, isSheetOpen]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -115,9 +140,9 @@ export const TimelinePage: React.FC = () => {
     });
   };
 
-  const handleExpandFullProfile = (profile: UserProfile) => {
-    setSheetProfile(null);
-    navigate(getProfileRoute(profile.id));
+  const openProfileSheet = (profile: UserProfile) => {
+    setSheetProfile(profile);
+    setIsSheetOpen(true);
   };
 
   const handleCreatePost = (e: React.FormEvent) => {
@@ -162,7 +187,10 @@ export const TimelinePage: React.FC = () => {
   return (
     <main className="relative w-full h-[100dvh] overflow-hidden bg-[#F6F6F8] dark:bg-[#121215] text-neutral-900 dark:text-white flex flex-col transition-colors duration-300">
       {/* Scrollable Feed Viewport passing beneath the frosted floating dock */}
-      <div className="flex-1 overflow-y-auto no-scrollbar pb-[168px]">
+      <div
+        ref={feedLayerRef}
+        className="flex-1 overflow-y-auto no-scrollbar pb-[168px] will-change-[filter,transform]"
+      >
         <div className="w-full max-w-[460px] mx-auto px-4">
           {/* Top Header below APK safe notch */}
           <header className="pt-safe-notch pb-2 flex items-center justify-between gap-3">
@@ -265,7 +293,7 @@ export const TimelinePage: React.FC = () => {
                     navigate(getPostDiscussionRoute(selectedPost.id))
                   }
                   onShare={() => showToast('Shared link copied')}
-                  onSelectAuthor={(selected) => setSheetProfile(selected)}
+                  onSelectAuthor={(selected) => openProfileSheet(selected)}
                   onPlayStory={(p) => {
                     setActiveStory(p.story);
                     setIsPlaying(true);
@@ -303,7 +331,7 @@ export const TimelinePage: React.FC = () => {
         isStoryLiked={isStoryLiked}
         onTogglePlay={() => setIsPlaying((p) => !p)}
         onToggleStoryLike={() => setIsStoryLiked((l) => !l)}
-        onOpenUserProfile={(user) => setSheetProfile(user)}
+        onOpenUserProfile={(user) => openProfileSheet(user)}
         onOpenStoryDiscussion={(story) => {
           const matchingPost =
             posts.find((p) => p.story.id === story.id) || posts[0];
@@ -313,19 +341,22 @@ export const TimelinePage: React.FC = () => {
         }}
       />
 
-      {/* Floating Frosted Profile Bottom Sheet (morphs into full ProfilePage) */}
-      <AnimatePresence>
-        {sheetProfile && (
-          <ProfileSheetModal
-            key={sheetProfile.id}
-            profile={sheetProfile}
-            isFollowing={Boolean(followingIds[sheetProfile.id])}
-            onToggleFollow={handleToggleFollow}
-            onClose={() => setSheetProfile(null)}
-            onExpandFullProfile={handleExpandFullProfile}
-          />
-        )}
-      </AnimatePresence>
+      {/* Spring-Physics Morphing Profile Bottom Sheet -> Full Profile Screen */}
+      <ProfileSheetModal
+        profile={sheetProfile}
+        isOpen={isSheetOpen}
+        isFollowing={Boolean(sheetProfile && followingIds[sheetProfile.id])}
+        onToggleFollow={handleToggleFollow}
+        onClose={() => setIsSheetOpen(false)}
+        onBlurBackground={(blurPx, scaleVal) => {
+          if (feedLayerRef.current) {
+            feedLayerRef.current.style.filter =
+              blurPx > 0.1 ? `blur(${blurPx.toFixed(1)}px)` : 'none';
+            feedLayerRef.current.style.transform =
+              blurPx > 0.1 ? `scale(${scaleVal.toFixed(4)})` : 'none';
+          }
+        }}
+      />
 
       {/* Quick Frosted Menu Sheet (Dark/Light Toggle + Onboarding Link) */}
       <AnimatePresence>
