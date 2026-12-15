@@ -1,16 +1,26 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Plus, Quote, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { ChevronLeft, ChevronRight, Send, X } from 'lucide-react';
 import { UserProfile } from '../data/communityData';
 import { useTheme } from '../context/ThemeContext';
+import { triggerGatherRipple } from '../utils/gatherRipple';
+import { triggerHaptic } from '../utils/machBridge';
 import { VerifiedBadge } from './VerifiedBadge';
 import { ProfileStatRow } from './ProfileStatRow';
 
 interface ProfileSheetModalProps {
   profile: UserProfile | null;
   isOpen: boolean;
-  isFollowing: boolean;
+  isBumped: boolean;
+  isFireworked?: boolean;
+  isRequested?: boolean;
   initialExpanded?: boolean;
-  onToggleFollow: (id: string) => void;
+  onToggleBump: (id: string) => void;
+  onSendFireworks?: (
+    profile: UserProfile,
+    origin: { x: number; y: number }
+  ) => void;
+  onSendRequest?: (profile: UserProfile, message: string) => void;
   onClose: () => void;
   onBlurBackground?: (blurAmount: number, scaleAmount: number) => void;
 }
@@ -40,8 +50,8 @@ class SpringValue {
   get settled() {
     return (
       !this.drag &&
-      Math.abs(this.v) < 0.004 &&
-      Math.abs(this.x - this.t) < 0.002
+      Math.abs(this.v) < 0.002 &&
+      Math.abs(this.x - this.t) < 0.0008
     );
   }
 }
@@ -50,12 +60,22 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp = (v: number, min: number, max: number) =>
   Math.max(min, Math.min(max, v));
 
+const QUICK_OPENERS = [
+  'Loved your energy 👀',
+  'Down for ramen tonight?',
+  'Your third photo is a vibe',
+];
+
 export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
   profile,
   isOpen,
-  isFollowing,
+  isBumped,
+  isFireworked = false,
+  isRequested = false,
   initialExpanded = false,
-  onToggleFollow,
+  onToggleBump,
+  onSendFireworks,
+  onSendRequest,
   onClose,
   onBlurBackground,
 }) => {
@@ -64,23 +84,38 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
     profile
   );
   const [quoteIdx, setQuoteIdx] = useState(0);
+  const [photoIdx, setPhotoIdx] = useState(0);
+  const [photoDir, setPhotoDir] = useState(1);
+  const [isComposerOpen, setIsComposerOpen] = useState(false);
+  const [requestDraft, setRequestDraft] = useState('');
 
   const activeProfile = profile ?? renderedProfile;
+  const activePhotos = activeProfile?.photos?.length
+    ? activeProfile.photos
+    : activeProfile?.avatar
+    ? [activeProfile.avatar]
+    : [];
   const activeQuotes = activeProfile?.quotes || [];
   const safeQuoteIdx = Math.min(quoteIdx, Math.max(0, activeQuotes.length - 1));
+  const safePhotoIdx = Math.min(photoIdx, Math.max(0, activePhotos.length - 1));
 
   const rootRef = useRef<HTMLDivElement>(null);
   const frostRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const faceRef = useRef<HTMLDivElement>(null);
-  const skyRef = useRef<HTMLDivElement>(null);
+  const heroRef = useRef<HTMLDivElement>(null);
+  const heroFadeRef = useRef<HTMLDivElement>(null);
+  const indicatorsRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
-  const avatarRef = useRef<HTMLDivElement>(null);
+  const avatarWrapRef = useRef<HTMLDivElement>(null);
+  const headerSpacerRef = useRef<HTMLDivElement>(null);
   const ctaRef = useRef<HTMLButtonElement>(null);
   const labelOneRef = useRef<HTMLSpanElement>(null);
   const labelTwoRef = useRef<HTMLSpanElement>(null);
+  const wavePathRef = useRef<SVGPathElement>(null);
+  const exItemsRef = useRef<HTMLElement[]>([]);
 
   const springPRef = useRef(new SpringValue(initialExpanded ? 1 : 0, 170, 9));
   const springSRef = useRef(new SpringValue(isOpen ? 1 : 0, 240, 17));
@@ -88,6 +123,12 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
   const isDarkRef = useRef(isDark);
   const onCloseRef = useRef(onClose);
   const onBlurRef = useRef(onBlurBackground);
+  const wakeLoopRef = useRef<() => void>(() => {});
+
+  // Tinder-like horizontal photo swipe tracking
+  const photoTouchRef = useRef<{ x: number; y: number; locked?: 'h' | 'v' } | null>(
+    null
+  );
 
   isOpenRef.current = isOpen;
   isDarkRef.current = isDark;
@@ -98,10 +139,21 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
     if (profile) {
       setRenderedProfile(profile);
       setQuoteIdx(0);
+      setPhotoIdx(0);
+      setPhotoDir(1);
+      setIsComposerOpen(false);
+      setRequestDraft('');
     }
   }, [profile]);
 
-  // Sync open/close state with springs
+  // Cache .ex-i elements when profile mounts/changes instead of querying per frame
+  useEffect(() => {
+    const scroll = scrollRef.current;
+    if (!scroll) return;
+    exItemsRef.current = Array.from(scroll.querySelectorAll<HTMLElement>('.ex-i'));
+  }, [activeProfile?.id]);
+
+  // Sync open/close state with springs and wake loop
   useEffect(() => {
     const P = springPRef.current;
     const S = springSRef.current;
@@ -125,9 +177,15 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
       S.t = 0;
       P.t = 0;
     }
+    wakeLoopRef.current();
   }, [isOpen, profile, initialExpanded]);
 
-  // Escape key dismissal
+  // Wake frame once whenever theme flips while open
+  useEffect(() => {
+    wakeLoopRef.current();
+  }, [isDark]);
+
+  // Escape dismissal
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -135,6 +193,7 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
         const P = springPRef.current;
         if (P.t > 0.5 && !initialExpanded) {
           P.t = 0;
+          wakeLoopRef.current();
         } else {
           onCloseRef.current();
         }
@@ -144,11 +203,20 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, initialExpanded]);
 
-  // Continuous 60/120fps Spring Physics Render Loop
+  // Optimized Spring Render Loop (sleeps automatically when settled!)
   useEffect(() => {
     let rafId = 0;
+    let running = false;
     let last = performance.now();
     const H0 = 468;
+
+    const getSafeTop = () => {
+      const val = getComputedStyle(document.documentElement)
+        .getPropertyValue('--safe-top')
+        .trim();
+      const parsed = parseFloat(val);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : 44;
+    };
 
     const renderFrame = (now: number) => {
       const dt = Math.min(0.032, (now - last) / 1000);
@@ -162,28 +230,34 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
       const root = rootRef.current;
       const sheet = sheetRef.current;
       const face = faceRef.current;
-      const sky = skyRef.current;
+      const hero = heroRef.current;
+      const heroFade = heroFadeRef.current;
+      const indicators = indicatorsRef.current;
       const scroll = scrollRef.current;
       const frost = frostRef.current;
       const handle = handleRef.current;
       const closeBtn = closeBtnRef.current;
-      const avatar = avatarRef.current;
+      const avatarWrap = avatarWrapRef.current;
+      const headerSpacer = headerSpacerRef.current;
       const cta = ctaRef.current;
       const l1 = labelOneRef.current;
       const l2 = labelTwoRef.current;
+      const wp = wavePathRef.current;
 
       if (root && sheet && face && scroll) {
         const vh = root.clientHeight || window.innerHeight;
         const p = P.x;
-        const s = clamp(S.x, 0, 1.05);
-        const visible = s > 0.008 || isOpenRef.current;
+        const clampedP = clamp(p, 0, 1);
+        const s = S.x;
+        const clampedS = clamp(s, 0, 1.08);
+        const visible = clampedS > 0.008 || isOpenRef.current;
 
         root.style.pointerEvents = visible ? 'auto' : 'none';
         root.style.visibility = visible ? 'visible' : 'hidden';
 
         const m = Math.max(0, lerp(10, 0, p));
-        const R = Math.max(0, lerp(44, 0, clamp(p, 0, 1.05)));
-        const H = Math.max(H0 * 0.72, lerp(H0, vh - m, p));
+        const R = Math.max(0, lerp(46, 0, clamp(p, 0, 1.05)));
+        const H = Math.max(H0 * 0.7, lerp(H0, vh - m, p));
 
         sheet.style.left = `${m}px`;
         sheet.style.right = `${m}px`;
@@ -192,40 +266,64 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
 
         const v = P.v;
         const sq = clamp(v * 0.028, -0.07, 0.09);
-        const slideOffset = (1 - s) * (H + 64);
-        sheet.style.transform = `translateY(${slideOffset}px) scale(${1 - sq * 0.45}, ${1 + sq})`;
+        sheet.style.transform = `translateY(${(1 - s) * (H + 60)}px) scale(${1 - sq * 0.45}, ${1 + sq})`;
 
         const Rv = R * (1 + clamp(v * 0.1, -0.25, 0.5));
         face.style.borderRadius = `${R}px ${R}px ${R}px ${R}px / ${Rv}px ${Rv}px ${R}px ${R}px`;
 
-        if (sky) {
-          sky.style.height = `${lerp(240, 360, clamp(p, 0, 1))}px`;
+        if (wp) {
+          const crest = clamp(-v * 6.5, -18, 22) * (1 - clamp(p * 1.4, 0, 1));
+          const w = sheet.clientWidth || 380;
+          if (Math.abs(crest) > 0.6) {
+            const baseY = 42;
+            const ctrlY = baseY - crest;
+            wp.setAttribute(
+              'd',
+              `M${R},${baseY} Q${w * 0.5},${ctrlY} ${w - R},${baseY} L${w - R},${baseY + 2} L${R},${baseY + 2} Z`
+            );
+          } else {
+            wp.setAttribute('d', '');
+          }
         }
 
-        if (avatar) {
-          const avScale = 1 + 0.22 * clamp(p, -0.1, 1.15);
-          avatar.style.transform = `scale(${avScale})`;
-          avatar.style.marginTop = `${lerp(28, 66, clamp(p, 0, 1))}px`;
-          avatar.style.marginBottom = `${clamp(p, 0, 1) * 18}px`;
+        const safeTop = getSafeTop();
+
+        // Top hero image expands seamlessly into Tinder-style portrait hero when open
+        if (hero) {
+          hero.style.height = `${lerp(248, 390, clampedP)}px`;
+        }
+        if (heroFade) {
+          const surface = isDarkRef.current ? '#111216' : '#f3f4f7';
+          heroFade.style.background = `linear-gradient(180deg, rgba(0,0,0,${lerp(0.18, 0.28, clampedP)}) 0%, rgba(0,0,0,0.02) 38%, ${surface} 98%)`;
+        }
+        if (indicators) {
+          indicators.style.opacity = String(clamp((p - 0.15) / 0.5, 0.25, 1));
+          indicators.style.top = `${lerp(76, safeTop + 68, clampedP)}px`;
+        }
+
+        // In docked mode show floating avatar; when open the hero photo IS the top background!
+        if (avatarWrap) {
+          const avOpacity = 1 - clamp(p * 1.8, 0, 1);
+          avatarWrap.style.opacity = String(avOpacity);
+          avatarWrap.style.transform = `scale(${lerp(1, 0.72, clampedP)})`;
+          avatarWrap.style.marginTop = `${lerp(26, safeTop + 6, clampedP)}px`;
+        }
+        if (headerSpacer) {
+          headerSpacer.style.height = `${lerp(14, safeTop + 146, clampedP)}px`;
         }
 
         if (closeBtn) {
-          const topPad = lerp(16, 52, clamp(p, 0, 1));
-          closeBtn.style.top = `${topPad}px`;
+          closeBtn.style.top = `${lerp(18, Math.max(18, safeTop + 4), clampedP)}px`;
         }
 
         if (handle) {
-          handle.style.opacity = String(1 - clamp(p * 2.2, 0, 1));
+          handle.style.opacity = String(1 - clamp(p * 2, 0, 1));
         }
 
         const bt = clamp((p - 0.55) / 0.35, 0, 1);
         if (cta) {
-          const restBg = isDarkRef.current ? '#24242A' : '#ECEEF2';
-          cta.style.background = `color-mix(in srgb, #F5E400 ${bt * 100}%, ${restBg})`;
-          cta.style.boxShadow =
-            bt > 0.4
-              ? `0 10px 28px rgba(245, 228, 0, ${0.28 * bt})`
-              : 'inset 0 1px 0 rgba(255,255,255,0.22)';
+          const restBg = isDarkRef.current ? '#23252f' : '#eceef2';
+          cta.style.background = `color-mix(in srgb, #f6f600 ${bt * 100}%, ${restBg})`;
         }
         if (l1) {
           l1.style.opacity = String(1 - bt);
@@ -238,35 +336,72 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
           l2.style.pointerEvents = bt > 0.5 ? 'auto' : 'none';
         }
 
-        const exItems = scroll.querySelectorAll<HTMLElement>('.ex-i');
-        exItems.forEach((el, idx) => {
-          const q = clamp((p - 0.28 - idx * 0.1) / 0.38, 0, 1);
+        exItemsRef.current.forEach((el, idx) => {
+          const q = clamp((p - 0.28 - idx * 0.11) / 0.38, 0, 1);
           el.style.opacity = String(q);
-          el.style.transform = `translateY(${(1 - q) * 40}px)`;
+          el.style.transform = `translateY(${(1 - q) * 42}px)`;
         });
 
-        scroll.style.overflowY = p > 0.92 ? 'auto' : 'hidden';
+        scroll.style.overflowY = p > 0.94 ? 'auto' : 'hidden';
 
         if (frost) {
           frost.style.opacity = String(clamp(s, 0, 1));
         }
 
         onBlurRef.current?.(
-          s > 0.01 ? clamp(s, 0, 1) * 12 : 0,
-          s > 0.01 ? 1 + clamp(s, 0, 1) * 0.03 : 1
+          s > 0.01 ? clamp(s, 0, 1.05) * 12 : 0,
+          s > 0.01 ? 1 + 0.035 * clamp(s, 0, 1.05) : 1
         );
       }
 
+      if (!P.settled || !S.settled) {
+        rafId = requestAnimationFrame(renderFrame);
+      } else {
+        running = false;
+      }
+    };
+
+    const wake = () => {
+      if (running) return;
+      running = true;
+      last = performance.now();
       rafId = requestAnimationFrame(renderFrame);
     };
 
-    rafId = requestAnimationFrame(renderFrame);
-    return () => cancelAnimationFrame(rafId);
+    wakeLoopRef.current = wake;
+    wake();
+
+    return () => {
+      running = false;
+      cancelAnimationFrame(rafId);
+    };
   }, []);
+
+  const stepPhoto = useCallback(
+    (delta: number) => {
+      if (activePhotos.length <= 1) return;
+      triggerHaptic('light');
+      setPhotoDir(delta >= 0 ? 1 : -1);
+      setPhotoIdx(
+        (prev) => (prev + delta + activePhotos.length) % activePhotos.length
+      );
+    },
+    [activePhotos.length]
+  );
+
+  const selectPhoto = useCallback(
+    (nextIdx: number) => {
+      if (nextIdx === safePhotoIdx) return;
+      triggerHaptic('light');
+      setPhotoDir(nextIdx > safePhotoIdx ? 1 : -1);
+      setPhotoIdx(nextIdx);
+    },
+    [safePhotoIdx]
+  );
 
   const hasProfile = Boolean(activeProfile);
 
-  // Touch & pointer spring drag engine
+  // Combined Touch & Pointer Sheet Drag + Tinder Photo Swipe
   useEffect(() => {
     const sheet = sheetRef.current;
     const scroll = scrollRef.current;
@@ -274,7 +409,7 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
     if (!hasProfile || !sheet || !scroll || !root) return;
 
     const H0 = 468;
-    let dragState: {
+    let d: {
       y: number;
       p: number;
       s: number;
@@ -285,14 +420,28 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
 
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target?.closest('button') || target?.closest('[data-quote-carousel]')) {
+      if (
+        target?.closest('button') ||
+        target?.closest('input') ||
+        target?.closest('textarea') ||
+        target?.closest('[data-quote-carousel]')
+      ) {
         return;
       }
+
+      if (target?.closest('[data-photo-hero]')) {
+        photoTouchRef.current = { x: e.clientX, y: e.clientY };
+      } else {
+        photoTouchRef.current = null;
+      }
+
       const P = springPRef.current;
       const S = springSRef.current;
-      if (P.x > 0.9 && scroll.scrollTop > 0) return;
+      if (P.x > 0.9 && scroll.scrollTop > 0 && !target?.closest('[data-photo-hero]')) {
+        return;
+      }
 
-      dragState = {
+      d = {
         y: e.clientY,
         p: P.x,
         s: S.x,
@@ -308,33 +457,56 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (!dragState) return;
+      if (photoTouchRef.current) {
+        const dx = e.clientX - photoTouchRef.current.x;
+        const dy = e.clientY - photoTouchRef.current.y;
+        if (!photoTouchRef.current.locked && (Math.abs(dx) > 12 || Math.abs(dy) > 12)) {
+          photoTouchRef.current.locked =
+            Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
+        }
+        if (photoTouchRef.current.locked === 'h') {
+          return; // Let horizontal Tinder photo swipe handle this gesture
+        }
+      }
+
+      if (!d) return;
       const vh = root.clientHeight || window.innerHeight;
       const rng = Math.max(200, vh - H0);
-      const dy = e.clientY - dragState.y;
-      const dt = Math.max(1, e.timeStamp - dragState.lt);
-      dragState.vy = ((e.clientY - dragState.ly) / dt) * 1000;
-      dragState.ly = e.clientY;
-      dragState.lt = e.timeStamp;
+      const dy = e.clientY - d.y;
+      const dt = Math.max(1, e.timeStamp - d.lt);
+      d.vy = ((e.clientY - d.ly) / dt) * 1000;
+      d.ly = e.clientY;
+      d.lt = e.timeStamp;
 
       const P = springPRef.current;
       const S = springSRef.current;
 
-      if (dragState.p < 0.5 && dy > 0 && P.x <= 0.02) {
+      if (d.p < 0.5 && dy > 0 && P.x <= 0.02) {
         S.drag = true;
-        S.x = clamp(1 - dy / (H0 * 1.05), 0, 1);
+        S.x = clamp(1 - dy / (H0 * 1.1), 0, 1);
         P.drag = true;
         P.x = 0;
       } else {
         P.drag = true;
         S.drag = false;
         S.x = 1;
-        P.x = clamp(dragState.p - dy / rng, -0.08, 1.1);
+        P.x = clamp(d.p - dy / rng, -0.08, 1.1);
       }
+      wakeLoopRef.current();
     };
 
-    const onPointerUp = () => {
-      if (!dragState) return;
+    const onPointerUp = (e: PointerEvent) => {
+      if (photoTouchRef.current?.locked === 'h') {
+        const dx = e.clientX - photoTouchRef.current.x;
+        if (dx < -32) stepPhoto(1);
+        else if (dx > 32) stepPhoto(-1);
+        photoTouchRef.current = null;
+        d = null;
+        return;
+      }
+      photoTouchRef.current = null;
+
+      if (!d) return;
       const vh = root.clientHeight || window.innerHeight;
       const rng = Math.max(200, vh - H0);
       const P = springPRef.current;
@@ -342,21 +514,22 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
 
       if (S.drag) {
         S.drag = false;
-        const shouldClose = S.x < 0.72 || dragState.vy > 850;
+        const shouldClose = S.x < 0.7 || d.vy > 900;
         S.t = shouldClose ? 0 : 1;
-        S.v = -dragState.vy / (H0 * 1.05);
+        S.v = -d.vy / (H0 * 1.1);
         if (shouldClose) {
           onCloseRef.current();
         }
       }
       P.drag = false;
       if (S.t !== 0) {
-        const up = dragState.vy < -340;
-        const dn = dragState.vy > 340;
+        const up = d.vy < -350;
+        const dn = d.vy > 350;
         P.t = up ? 1 : dn ? 0 : P.x > 0.4 ? 1 : 0;
-        P.v = -dragState.vy / rng;
+        P.v = -d.vy / rng;
       }
-      dragState = null;
+      d = null;
+      wakeLoopRef.current();
     };
 
     sheet.addEventListener('pointerdown', onPointerDown);
@@ -369,7 +542,7 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
       sheet.removeEventListener('pointerup', onPointerUp);
       sheet.removeEventListener('pointercancel', onPointerUp);
     };
-  }, [hasProfile]);
+  }, [hasProfile, stepPhoto]);
 
   if (!activeProfile) return null;
 
@@ -377,28 +550,58 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
     const P = springPRef.current;
     if (P.t > 0.5 && !initialExpanded) {
       P.t = 0;
+      wakeLoopRef.current();
     } else {
       onClose();
     }
   };
 
-  const handleCtaClick = () => {
+  const handleBumpAction = (
+    e: React.MouseEvent<HTMLButtonElement>,
+    originEl?: HTMLElement | null
+  ) => {
+    const rect = (originEl || e.currentTarget).getBoundingClientRect();
+    const x = e.clientX || rect.left + rect.width / 2;
+    const y = e.clientY || rect.top + rect.height / 2;
+    triggerHaptic('medium');
+    triggerGatherRipple({ x, y }, { keep: originEl || e.currentTarget, span: 440 });
+    onToggleBump(activeProfile.id);
+  };
+
+  const handleCtaClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     const P = springPRef.current;
     if (P.t < 0.5) {
       P.t = 1;
       P.v += 2.2;
+      wakeLoopRef.current();
     } else {
       ctaRef.current?.animate(
         [
           { transform: 'scale(1)' },
           { transform: 'scale(0.93)' },
-          { transform: 'scale(1.03)' },
+          { transform: 'scale(1.04)' },
           { transform: 'scale(1)' },
         ],
-        { duration: 360, easing: 'cubic-bezier(0.3, 1.6, 0.5, 1)' }
+        { duration: 380, easing: 'cubic-bezier(0.3, 1.6, 0.5, 1)' }
       );
-      onToggleFollow(activeProfile.id);
+      handleBumpAction(e, ctaRef.current);
     }
+  };
+
+  const handleSubmitRequest = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = requestDraft.trim() || QUICK_OPENERS[0];
+    triggerHaptic('medium');
+    if (ctaRef.current) {
+      const r = ctaRef.current.getBoundingClientRect();
+      triggerGatherRipple(
+        { x: r.left + r.width / 2, y: r.top + r.height / 2 },
+        { keep: ctaRef.current, span: 360 }
+      );
+    }
+    onSendRequest?.(activeProfile, trimmed);
+    setRequestDraft('');
+    setIsComposerOpen(false);
   };
 
   return (
@@ -407,137 +610,302 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={`${activeProfile.name} profile`}
-      className="fixed inset-0 z-50 overflow-hidden"
+      className="fixed inset-0 z-50 overflow-hidden font-tight text-[#14151a] dark:text-[#f5f6fa]"
       style={{ pointerEvents: 'none', visibility: 'hidden' }}
     >
       {/* Frosted Scrim Behind Sheet */}
       <div
         ref={frostRef}
         onClick={handleCloseClick}
-        className="absolute inset-0 bg-white/65 dark:bg-black/68 backdrop-blur-[12px]"
+        className="absolute inset-0 bg-[#fffc] dark:bg-black/75 backdrop-blur-[10px]"
         style={{ opacity: 0 }}
       />
 
-      {/* Spring-Animated Morphing Sheet Container */}
+      {/* Morphing Bottom Sheet -> Full Profile Container */}
       <div
         ref={sheetRef}
-        className="absolute will-change-[transform,height] origin-bottom touch-none"
+        className="absolute will-change-[transform,height] origin-bottom touch-none max-w-[460px] mx-auto"
         style={{ left: 10, right: 10, bottom: 10, height: 468 }}
       >
+        {/* Dynamic Liquid Wave Crest SVG */}
+        <svg
+          aria-hidden="true"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute left-0 -top-[40px] w-full h-[42px] overflow-visible"
+        >
+          <defs>
+            <linearGradient id="spark-wave-grad" x1="0" x2="1">
+              <stop offset="0" stopColor="#8aa6d1" />
+              <stop offset="1" stopColor="#9db3da" />
+            </linearGradient>
+          </defs>
+          <path ref={wavePathRef} fill="url(#spark-wave-grad)" />
+        </svg>
+
         <div
           ref={faceRef}
-          className="relative w-full h-full overflow-hidden bg-[#F3F4F7] dark:bg-[#0E0E10] shadow-[0_30px_60px_-12px_rgba(0,0,0,0.22),0_8px_24px_rgba(0,0,0,0.12),inset_0_0_0_1px_rgba(255,255,255,0.72)] dark:shadow-[0_30px_70px_-12px_rgba(0,0,0,0.75),inset_0_0_0_1px_rgba(255,255,255,0.14)]"
-          style={{ borderRadius: 44 }}
+          className="relative w-full h-full bg-[#f3f4f7] dark:bg-[#111216] overflow-hidden transition-colors duration-300"
+          style={{
+            borderRadius: 46,
+            boxShadow: isDark
+              ? '0 30px 70px -12px rgba(0,0,0,0.85), inset 0 0 0 1px rgba(255,255,255,0.12)'
+              : '0 30px 60px -12px #0000002e, 0 8px 24px #0000001a, inset 0 0 0 1px #ffffffb0',
+          }}
         >
-          {/* Frosted Cover Atmospheric Sky + Seamless Black/White Mesh Bleed */}
+          {/* Swipeable Full-Bleed Top Hero Image Backdrop (Default Background on Open!) */}
           <div
-            ref={skyRef}
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 overflow-hidden"
-            style={{ height: 240 }}
+            ref={heroRef}
+            data-photo-hero
+            className="absolute left-0 right-0 top-0 overflow-hidden select-none z-0"
+            style={{ height: 248 }}
           >
-            <img
-              src={activeProfile.avatar}
-              alt=""
-              className="w-full h-full object-cover object-top scale-125 blur-[22px] saturate-[1.35] opacity-90 dark:opacity-75"
+            <AnimatePresence initial={false} custom={photoDir}>
+              <motion.img
+                key={`${activeProfile.id}-photo-${safePhotoIdx}`}
+                src={activePhotos[safePhotoIdx]}
+                alt={`${activeProfile.name} photo ${safePhotoIdx + 1}`}
+                custom={photoDir}
+                initial={{
+                  opacity: 0,
+                  y: photoDir > 0 ? 28 : -28,
+                  scale: 1.05,
+                }}
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                  scale: 1,
+                }}
+                exit={{
+                  opacity: 0,
+                  y: photoDir > 0 ? -24 : 24,
+                  scale: 0.98,
+                }}
+                transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
+                className="absolute inset-0 w-full h-full object-cover object-top"
+              />
+            </AnimatePresence>
+
+            {/* Tap left / right edges on photo hero for instant Tinder photo flip */}
+            {activePhotos.length > 1 && (
+              <div className="absolute inset-0 z-10 flex">
+                <button
+                  type="button"
+                  aria-label="Previous photo"
+                  onClick={() => stepPhoto(-1)}
+                  className="w-1/3 h-full bg-transparent border-0 cursor-pointer"
+                />
+                <div className="w-1/3 h-full pointer-events-none" />
+                <button
+                  type="button"
+                  aria-label="Next photo"
+                  onClick={() => stepPhoto(1)}
+                  className="w-1/3 h-full bg-transparent border-0 cursor-pointer"
+                />
+              </div>
+            )}
+
+            {/* Seamless top-to-sheet atmospheric fade */}
+            <div
+              ref={heroFadeRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-10"
             />
-            <div className="absolute inset-0 backdrop-blur-[8px] profile-mesh-light dark:profile-mesh-dark" />
           </div>
 
-          {/* Drag Handle Pill */}
+          {/* Right-Side Ultra-Thin Vertical Tinder Photo Indicators */}
+          {activePhotos.length > 1 && (
+            <div
+              ref={indicatorsRef}
+              className="absolute right-[14px] z-30 flex flex-col items-center gap-[5px] py-1.5 px-1 rounded-full bg-black/20 backdrop-blur-md"
+              style={{ top: 76 }}
+            >
+              {activePhotos.map((_, idx) => {
+                const isActive = idx === safePhotoIdx;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => selectPhoto(idx)}
+                    aria-label={`View photo ${idx + 1} of ${activePhotos.length}`}
+                    className={`w-[2.5px] rounded-full transition-all duration-300 cursor-pointer ${
+                      isActive
+                        ? 'h-[22px] bg-[#f6f600] shadow-[0_0_8px_rgba(246,246,0,0.85)]'
+                        : 'h-[11px] bg-white/45 hover:bg-white/75'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+          )}
+
+          {/* Top Drag Handle */}
           <div
             ref={handleRef}
-            className="pointer-events-none absolute top-[10px] left-1/2 -translate-x-1/2 z-20 w-[42px] h-[4px] rounded-full bg-white/90 dark:bg-white/45 shadow-[0_0_0_0.5px_rgba(0,0,0,0.08)]"
+            className="pointer-events-none absolute top-[10px] left-1/2 -ml-[21px] z-20 w-[42px] h-[4px] rounded-[9px] bg-[#fffffff0] shadow-[0_0_0_0.5px_#0001]"
           />
 
-          {/* Liquid Glass Close Button */}
+          {/* Close Circle Button */}
           <button
             ref={closeBtnRef}
             type="button"
             onClick={handleCloseClick}
-            aria-label="Close profile"
-            className="liquid-glass-orb absolute right-[18px] z-30 w-9 h-9 rounded-full flex items-center justify-center text-neutral-800 dark:text-white cursor-pointer active:scale-90 transition-transform"
-            style={{ top: 16 }}
+            aria-label="Close"
+            className="absolute right-[18px] z-30 w-9 h-9 rounded-full bg-white/90 dark:bg-[#1e2028]/90 backdrop-blur-md grid place-items-center border border-black/5 dark:border-white/15 shadow-[0_2px_10px_rgba(0,0,0,0.16)] text-[#2a2c35] dark:text-white cursor-pointer active:scale-90 transition-transform"
+            style={{ top: 18 }}
           >
-            <X className="w-4 h-4 stroke-[2.2]" />
+            <X className="w-4 h-4 stroke-[2]" />
           </button>
 
-          {/* Scrollable Profile Body */}
+          {/* Scrollable Profile Content */}
           <div
             ref={scrollRef}
-            className="relative z-10 w-full h-full overflow-hidden no-scrollbar px-[18px] pb-[118px] text-center"
+            className="relative z-10 w-full h-full overflow-hidden no-scrollbar px-[18px] pb-[140px] text-center pointer-events-auto"
           >
-            <div className="w-full max-w-[420px] mx-auto">
-              {/* Centered Morphing Avatar */}
-              <div
-                ref={avatarRef}
-                className="w-[78px] h-[78px] rounded-full mx-auto p-[2px] bg-white/80 dark:bg-white/25 shadow-[0_10px_28px_rgba(0,0,0,0.18)] origin-top"
-                style={{ marginTop: 28 }}
-              >
-                <img
-                  src={activeProfile.avatar}
-                  alt={activeProfile.name}
-                  className="w-full h-full rounded-full object-cover"
-                />
-              </div>
+            {/* Docked Floating Avatar (fades into full-bleed photo hero when open) */}
+            <div
+              ref={avatarWrapRef}
+              className="w-[78px] h-[78px] rounded-full mx-auto overflow-hidden origin-top shadow-[0_6px_22px_rgba(0,0,0,0.22)] ring-2 ring-white/85 dark:ring-white/30"
+              style={{ marginTop: 26 }}
+            >
+              <img
+                src={activeProfile.avatar}
+                alt={activeProfile.name}
+                className="w-full h-full object-cover"
+              />
+            </div>
 
-              {/* Name & Handle */}
-              <div className="mt-3 flex items-center justify-center gap-1.5">
-                <h2 className="text-[21px] font-bold tracking-[-0.02em] text-neutral-900 dark:text-white">
-                  {activeProfile.name}
-                </h2>
-                {activeProfile.verified && <VerifiedBadge />}
-              </div>
-              <div className="mt-0.5 text-[14px] text-neutral-500 dark:text-neutral-400 font-normal">
-                {activeProfile.handle}
-              </div>
+            {/* Spacer expanding smoothly so content sits cleanly over the photo fade */}
+            <div ref={headerSpacerRef} style={{ height: 14 }} />
 
-              {/* Bio */}
-              <p className="mt-2.5 mx-auto max-w-[300px] text-[15px] leading-[1.35] text-neutral-800 dark:text-neutral-200">
-                {activeProfile.bio}
-              </p>
+            {/* Name + Verified Hexagon + Photo counter chip */}
+            <div className="text-[22px] font-bold tracking-[-0.02em] text-[#14151a] dark:text-white flex gap-[6px] justify-center items-center">
+              <span>{activeProfile.name}</span>
+              {activeProfile.verified && <VerifiedBadge />}
+            </div>
 
-              {/* 4-Column Stat Row (Matching existing design tokens + editorial serif numerals) */}
-              <div className="mt-5">
-                <ProfileStatRow stats={activeProfile.stats} serifNumbers />
+            {/* Handle + Distance */}
+            <div className="mt-[3px] text-[14px] text-[#7a7d89] dark:text-[#989ca9] font-normal flex items-center justify-center gap-2">
+              <span>{activeProfile.handle}</span>
+              <span>·</span>
+              <span>{activeProfile.distanceKm}</span>
+            </div>
+
+            {/* Bio */}
+            <div className="mt-[10px] mx-auto max-w-[300px] text-[15px] leading-[1.32] text-[#2a2c35] dark:text-[#d5d7e0] font-normal">
+              {activeProfile.bio}
+            </div>
+
+            {/* 3 Interactive CTAs ONLY: Request (Message), Bump (Gather Ripple), Fireworks (Front & Center) */}
+            <ProfileStatRow
+              isBumped={isBumped}
+              isFireworked={isFireworked}
+              isRequested={isRequested}
+              onBump={(e) => handleBumpAction(e)}
+              onFireworks={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                const origin = {
+                  x: e.clientX || r.left + r.width / 2,
+                  y: e.clientY || r.top + r.height / 2,
+                };
+                triggerHaptic('heavy');
+                onSendFireworks?.(activeProfile, origin);
+              }}
+              onRequest={() => {
+                triggerHaptic('light');
+                if (springPRef.current.t < 0.5) {
+                  springPRef.current.t = 1;
+                  springPRef.current.v += 2;
+                  wakeLoopRef.current();
+                }
+                setIsComposerOpen((o) => !o);
+              }}
+            />
+
+            {/* Inline Message Request Drawer */}
+            <AnimatePresence>
+              {isComposerOpen && (
+                <motion.form
+                  onSubmit={handleSubmitRequest}
+                  initial={{ opacity: 0, height: 0, marginTop: 0 }}
+                  animate={{ opacity: 1, height: 'auto', marginTop: 14 }}
+                  exit={{ opacity: 0, height: 0, marginTop: 0 }}
+                  className="overflow-hidden text-left"
+                >
+                  <div className="rounded-[22px] p-3.5 bg-white dark:bg-[#1b1d24] border border-black/[0.06] dark:border-white/[0.1] shadow-sm">
+                    <div className="flex flex-wrap gap-1.5 mb-2.5">
+                      {QUICK_OPENERS.map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          onClick={() => setRequestDraft(q)}
+                          className="px-2.5 py-1 rounded-full text-[11.5px] font-medium bg-[#f3f4f7] dark:bg-white/[0.08] text-[#2a2c35] dark:text-neutral-200 cursor-pointer"
+                        >
+                          {q}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={requestDraft}
+                        onChange={(e) => setRequestDraft(e.target.value)}
+                        placeholder={`Send a message request to ${activeProfile.name}...`}
+                        className="flex-1 h-10 px-3.5 rounded-full bg-[#f3f4f7] dark:bg-white/[0.06] text-[13.5px] text-[#14151a] dark:text-white placeholder:text-[#8d8f9a] outline-none"
+                      />
+                      <button
+                        type="submit"
+                        aria-label="Send message request"
+                        className="w-10 h-10 rounded-full bg-[#f5589e] text-white grid place-items-center shrink-0 cursor-pointer active:scale-90 transition-transform"
+                      >
+                        <Send className="w-4 h-4 -ml-0.5" />
+                      </button>
+                    </div>
+                  </div>
+                </motion.form>
+              )}
+            </AnimatePresence>
+
+            {/* Mutuals Nearby Row */}
+            <div className="flex items-center justify-center gap-[8px] mt-[18px] text-[14.5px] text-[#868894] dark:text-[#989ca9] font-light">
+              <div className="flex">
+                {activeProfile.mutualAvatars.map((src, i) => (
+                  <img
+                    key={`ml-${i}`}
+                    src={src}
+                    alt=""
+                    className={`w-[26px] h-[26px] rounded-full object-cover border-2 border-[#f3f4f7] dark:border-[#111216] ${
+                      i === 0 ? 'ml-0' : '-ml-[9px]'
+                    }`}
+                  />
+                ))}
               </div>
-
-              {/* Mutual Shelfmates Row */}
-              <div className="mt-5 flex items-center justify-center gap-2 text-[14px] text-neutral-500 dark:text-neutral-400">
-                <div className="flex -space-x-2">
-                  {activeProfile.mutualAvatars.map((src, i) => (
-                    <img
-                      key={`l-${i}`}
-                      src={src}
-                      alt=""
-                      className="w-[26px] h-[26px] rounded-full object-cover ring-2 ring-[#F3F4F7] dark:ring-[#0E0E10]"
-                    />
-                  ))}
-                </div>
-                <span className="whitespace-nowrap">
-                  {activeProfile.commonCount} shelfmates in common
-                </span>
-                <div className="flex -space-x-2">
-                  {[...activeProfile.mutualAvatars].reverse().map((src, i) => (
-                    <img
-                      key={`r-${i}`}
-                      src={src}
-                      alt=""
-                      className="w-[26px] h-[26px] rounded-full object-cover ring-2 ring-[#F3F4F7] dark:ring-[#0E0E10]"
-                    />
-                  ))}
-                </div>
+              <span className="whitespace-nowrap">
+                {activeProfile.commonCount} mutuals nearby
+              </span>
+              <div className="flex">
+                {[...activeProfile.mutualAvatars].reverse().map((src, i) => (
+                  <img
+                    key={`mr-${i}`}
+                    src={src}
+                    alt=""
+                    className={`w-[26px] h-[26px] rounded-full object-cover border-2 border-[#f3f4f7] dark:border-[#111216] ${
+                      i === 0 ? 'ml-0' : '-ml-[9px]'
+                    }`}
+                  />
+                ))}
               </div>
+            </div>
 
-              {/* Expanded Profile Sections (revealed smoothly on spring expand) */}
-              <div className="mt-8 text-left">
-                {/* 1. Quote Carousel ("I am calm, but...") — Contained with inset margins, never stuck to screen edge */}
-                {activeQuotes.length > 0 && (
-                  <div className="ex-i mb-7" data-quote-carousel>
-                    <div className="flex items-center justify-between mb-2.5">
-                      <h3 className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-neutral-500 dark:text-neutral-400">
-                        In their words
-                      </h3>
+            {/* Expanded Sections */}
+            <div className="mt-[30px] text-left">
+              {/* Retained Inset Quote Carousel ("I am calm, but...") */}
+              {activeQuotes.length > 0 && (
+                <div className="ex-i mb-[24px]" data-quote-carousel>
+                  <div className="flex items-center justify-between mb-[10px]">
+                    <h3 className="text-[12px] tracking-[0.08em] uppercase text-[#8d8f9a] font-semibold">
+                      In their words
+                    </h3>
+                    {activeQuotes.length > 1 && (
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
@@ -547,7 +915,7 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
                             )
                           }
                           aria-label="Previous quote"
-                          className="w-7 h-7 rounded-full flex items-center justify-center bg-white dark:bg-[#1C1C20] border border-black/[0.06] dark:border-white/[0.08] text-neutral-600 dark:text-neutral-300 cursor-pointer active:scale-90 transition-transform"
+                          className="w-7 h-7 rounded-full flex items-center justify-center bg-white dark:bg-[#1d1f27] shadow-[0_2px_0_#ececf0] dark:shadow-none text-[#14151a] dark:text-white cursor-pointer active:scale-90 transition-transform"
                         >
                           <ChevronLeft className="w-3.5 h-3.5" />
                         </button>
@@ -557,192 +925,179 @@ export const ProfileSheetModal: React.FC<ProfileSheetModalProps> = ({
                             setQuoteIdx((idx) => (idx + 1) % activeQuotes.length)
                           }
                           aria-label="Next quote"
-                          className="w-7 h-7 rounded-full flex items-center justify-center bg-white dark:bg-[#1C1C20] border border-black/[0.06] dark:border-white/[0.08] text-neutral-600 dark:text-neutral-300 cursor-pointer active:scale-90 transition-transform"
+                          className="w-7 h-7 rounded-full flex items-center justify-center bg-white dark:bg-[#1d1f27] shadow-[0_2px_0_#ececf0] dark:shadow-none text-[#14151a] dark:text-white cursor-pointer active:scale-90 transition-transform"
                         >
                           <ChevronRight className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                    </div>
+                    )}
+                  </div>
 
-                    {/* Framed Rounded Carousel Viewport (cleanly inset inside padded column) */}
-                    <div className="relative overflow-hidden rounded-[24px] bg-white dark:bg-[#18181C] border border-black/[0.06] dark:border-white/[0.08] shadow-[0_6px_22px_rgba(0,0,0,0.04)] dark:shadow-none">
-                      <div
-                        className="flex transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                        style={{
-                          transform: `translateX(-${safeQuoteIdx * 100}%)`,
-                        }}
-                      >
-                        {activeQuotes.map((item) => (
-                          <div
-                            key={item.id}
-                            className="w-full shrink-0 p-4.5 flex flex-col justify-between min-h-[136px]"
-                          >
-                            <div className="flex items-center justify-between gap-2">
+                  {/* Cleanly Inset Rounded Card */}
+                  <div className="relative overflow-hidden rounded-[22px] bg-white dark:bg-[#191b22] border border-black/[0.04] dark:border-white/[0.08] shadow-[0_2px_0_#ececf0] dark:shadow-none">
+                    <div
+                      className="flex transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                      style={{ transform: `translateX(-${safeQuoteIdx * 100}%)` }}
+                    >
+                      {activeQuotes.map((q) => (
+                        <div
+                          key={q.id}
+                          className="w-full shrink-0 p-[16px] flex flex-col justify-between min-h-[124px]"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#f3f4f7] dark:bg-white/[0.08] text-[12px] font-semibold text-[#14151a] dark:text-white">
                               <span
-                                className="inline-flex items-center gap-1.5 text-[12px] font-semibold px-2.5 py-1 rounded-full"
-                                style={{
-                                  backgroundColor: isDark
-                                    ? 'rgba(255,255,255,0.08)'
-                                    : 'rgba(18,18,21,0.06)',
-                                  color: isDark ? '#F5F5F8' : '#18181B',
-                                }}
-                              >
-                                <span
-                                  className="w-1.5 h-1.5 rounded-full"
-                                  style={{ backgroundColor: item.accent }}
-                                />
-                                {item.prompt}
-                              </span>
-                              <Quote className="w-4 h-4 text-neutral-300 dark:text-neutral-600" />
-                            </div>
-
-                            <p className="mt-3 font-editorial text-[19px] leading-[1.32] text-neutral-900 dark:text-white tracking-[-0.01em]">
-                              “{item.quote}”
-                            </p>
+                                className="w-1.5 h-1.5 rounded-full"
+                                style={{ backgroundColor: q.accent }}
+                              />
+                              {q.prompt}
+                            </span>
                           </div>
+                          <p className="mt-3 font-instrument text-[23px] leading-[1.2] text-[#14151a] dark:text-white tracking-[-0.01em]">
+                            “{q.quote}”
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                    {activeQuotes.length > 1 && (
+                      <div className="px-[16px] pb-[14px] flex items-center gap-1.5">
+                        {activeQuotes.map((q, i) => (
+                          <button
+                            key={q.id}
+                            type="button"
+                            onClick={() => setQuoteIdx(i)}
+                            aria-label={`Quote ${i + 1}`}
+                            className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                              i === safeQuoteIdx
+                                ? 'w-5 bg-[#14151a] dark:bg-white'
+                                : 'w-1.5 bg-[#d4d6de] dark:bg-white/25'
+                            }`}
+                          />
                         ))}
                       </div>
-
-                      {/* Subtle Pagination Dots inside Carousel Card */}
-                      {activeQuotes.length > 1 && (
-                        <div className="px-4.5 pb-3.5 flex items-center gap-1.5">
-                          {activeQuotes.map((q, i) => (
-                            <button
-                              key={q.id}
-                              type="button"
-                              onClick={() => setQuoteIdx(i)}
-                              aria-label={`View quote ${i + 1}`}
-                              className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                                i === safeQuoteIdx
-                                  ? 'w-5 bg-neutral-900 dark:bg-white'
-                                  : 'w-1.5 bg-neutral-300 dark:bg-neutral-600'
-                              }`}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                    )}
                   </div>
-                )}
+                </div>
+              )}
 
-                {/* 2. Looking For Badges */}
-                <div className="ex-i mb-6">
-                  <h3 className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-neutral-500 dark:text-neutral-400 mb-2.5">
-                    Looking for
-                  </h3>
-                  <div className="flex flex-wrap gap-2">
-                    {activeProfile.lookingFor.map((item) => (
-                      <span
-                        key={item.label}
-                        className="px-3.5 py-2 rounded-full text-[13.5px] font-semibold"
+              {/* Looking For */}
+              <div className="ex-i">
+                <h3 className="text-[12px] tracking-[0.08em] uppercase text-[#8d8f9a] font-semibold mb-[10px]">
+                  Looking for
+                </h3>
+                <div className="flex flex-wrap gap-[8px] mb-[24px]">
+                  {activeProfile.lookingFor.map((item) => (
+                    <span
+                      key={item.label}
+                      className="px-[14px] py-[9px] rounded-full font-semibold text-[14px]"
+                      style={{
+                        background: isDark ? 'rgba(255,255,255,0.08)' : item.bg,
+                        color: isDark ? '#f5f6fa' : item.color,
+                      }}
+                    >
+                      {item.label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Tags */}
+              <div className="ex-i">
+                <h3 className="text-[12px] tracking-[0.08em] uppercase text-[#8d8f9a] font-semibold mb-[10px]">
+                  Tags
+                </h3>
+                <div className="flex flex-wrap gap-[8px] mb-[24px]">
+                  {activeProfile.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="px-[14px] py-[9px] rounded-full font-semibold text-[14px] bg-[#ececf1] dark:bg-[#1f212a] text-[#14151a] dark:text-[#eceef4]"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Recent Sparks */}
+              <div className="ex-i">
+                <h3 className="text-[12px] tracking-[0.08em] uppercase text-[#8d8f9a] font-semibold mb-[10px]">
+                  Recent sparks
+                </h3>
+                <div>
+                  {activeProfile.recentSparks.map((spark) => (
+                    <div
+                      key={spark.id}
+                      className="bg-white dark:bg-[#191b22] border border-black/[0.03] dark:border-white/[0.07] rounded-[22px] p-[14px] flex gap-[12px] items-center mb-[10px] shadow-[0_2px_0_#ececf0] dark:shadow-none"
+                    >
+                      <b
+                        className="w-[44px] h-[44px] rounded-[14px] grid place-items-center text-[22px] flex-none font-normal"
                         style={{
-                          backgroundColor: isDark ? item.darkBg : item.lightBg,
-                          color: isDark ? item.darkColor : item.lightColor,
+                          background: isDark ? 'rgba(255,255,255,0.08)' : spark.bg,
                         }}
                       >
-                        {item.label}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                {/* 3. Personality Tags */}
-                <div className="ex-i mb-6">
-                  <h3 className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-neutral-500 dark:text-neutral-400 mb-2.5">
-                    Tags
-                  </h3>
-                  <div className="flex flex-wrap gap-2">
-                    {activeProfile.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="px-3.5 py-2 rounded-full text-[13.5px] font-semibold bg-[#ECECF1] dark:bg-[#1E1E24] text-neutral-800 dark:text-neutral-200"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                {/* 4. Recent Moments */}
-                <div className="ex-i">
-                  <h3 className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-neutral-500 dark:text-neutral-400 mb-2.5">
-                    Recent moments
-                  </h3>
-                  <div className="flex flex-col gap-2.5">
-                    <div className="rounded-[22px] p-3.5 bg-white dark:bg-[#18181C] border border-black/[0.04] dark:border-white/[0.06] shadow-[0_2px_0_rgba(0,0,0,0.03)] flex items-center gap-3">
-                      <span className="w-11 h-11 rounded-[14px] bg-[#FFE3F0] dark:bg-[#F45B9A]/20 flex items-center justify-center text-[20px] shrink-0">
-                        💌
-                      </span>
+                        {spark.emoji}
+                      </b>
                       <div className="min-w-0">
-                        <p className="text-[14.5px] font-semibold text-neutral-900 dark:text-white truncate">
-                          Note from Clara
+                        <p className="text-[15px] font-semibold text-[#14151a] dark:text-white truncate">
+                          {spark.title}
                         </p>
-                        <small className="text-[12.5px] text-neutral-500 dark:text-neutral-400 block truncate">
-                          2 min ago · “that chapter hit hard 👀”
+                        <small className="text-[#8d8f9a] text-[13px] font-normal block truncate">
+                          {spark.subtitle}
                         </small>
                       </div>
                     </div>
-
-                    <div className="rounded-[22px] p-3.5 bg-white dark:bg-[#18181C] border border-black/[0.04] dark:border-white/[0.06] shadow-[0_2px_0_rgba(0,0,0,0.03)] flex items-center gap-3">
-                      <span className="w-11 h-11 rounded-[14px] bg-[#D6F5EE] dark:bg-[#2EC4B6]/20 flex items-center justify-center text-[20px] shrink-0">
-                        🎧
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-[14.5px] font-semibold text-neutral-900 dark:text-white truncate">
-                          Listened to Sunlit Whispers
-                        </p>
-                        <small className="text-[12.5px] text-neutral-500 dark:text-neutral-400 block truncate">
-                          1 hr ago · Chapter 3 reflection
-                        </small>
-                      </div>
-                    </div>
-                  </div>
+                  ))}
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Sticky Bottom Morphing CTA Pill (View my Profile -> Follow / Following) */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-[18px] pt-5 pb-[max(var(--safe-bottom),16px)] bg-gradient-to-t from-[#F3F4F7] via-[#F3F4F7]/92 to-transparent dark:from-[#0E0E10] dark:via-[#0E0E10]/94 dark:to-transparent">
+          {/* Sticky Action Bar (View my Profile -> Bump w/ Gather Ripple) */}
+          <div
+            className="pointer-events-none absolute left-0 right-0 bottom-0 z-20 px-[18px] pt-[16px] flex justify-between items-center"
+            style={{
+              paddingBottom: 'max(var(--safe-bottom), 18px)',
+              background: isDark
+                ? 'linear-gradient(rgba(17,18,22,0), #111216 38%)'
+                : 'linear-gradient(#f3f4f700, #f3f4f7 38%)',
+            }}
+          >
             <button
               ref={ctaRef}
               type="button"
               onClick={handleCtaClick}
-              className="pointer-events-auto relative w-full h-[58px] rounded-full overflow-hidden border border-black/[0.05] dark:border-white/[0.1] font-medium text-[17px] cursor-pointer"
-              style={{
-                background: isDark ? '#24242A' : '#ECEEF2',
-              }}
+              className="pointer-events-auto relative w-full h-[60px] border-0 rounded-full bg-[#eceef2] dark:bg-[#23252f] text-[18px] font-medium text-[#9a9ca7] dark:text-[#b4b7c4] overflow-hidden cursor-pointer"
             >
-              {/* Layer 1: Bottom Sheet Label */}
               <span
                 ref={labelOneRef}
-                className="absolute inset-0 flex items-center justify-center gap-2.5 text-neutral-600 dark:text-neutral-200 font-medium"
+                className="absolute inset-0 flex items-center justify-center gap-[10px]"
               >
-                <img
-                  src={activeProfile.avatar}
-                  alt=""
-                  className="w-8 h-8 rounded-full object-cover"
-                />
+                <span className="w-[34px] h-[34px] rounded-full overflow-hidden grid place-items-center">
+                  <img
+                    src={activeProfile.avatar}
+                    alt=""
+                    className="w-full h-full object-cover"
+                  />
+                </span>
                 <span>View my Profile</span>
               </span>
 
-              {/* Layer 2: Expanded Profile Action Label */}
               <span
                 ref={labelTwoRef}
-                className="absolute inset-0 flex items-center justify-center gap-2 text-[#121215] font-semibold"
+                className="absolute inset-0 flex items-center justify-center gap-[10px] text-[#111] font-semibold"
                 style={{ opacity: 0 }}
               >
-                {isFollowing ? (
-                  <>
-                    <Check className="w-5 h-5 stroke-[2.5]" />
-                    <span>Following</span>
-                  </>
-                ) : (
-                  <>
-                    <Plus className="w-5 h-5 stroke-[2.5]" />
-                    <span>Follow</span>
-                  </>
-                )}
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 20 20"
+                  fill="#111"
+                  aria-hidden="true"
+                >
+                  <circle cx="7" cy="10" r="4.8" />
+                  <circle cx="13" cy="10" r="4.8" fillOpacity=".6" />
+                </svg>
+                <span>{isBumped ? 'Bumped' : 'Bump'}</span>
               </span>
             </button>
           </div>

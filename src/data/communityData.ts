@@ -14,10 +14,16 @@ export interface ProfileQuote {
 
 export interface LookingForBadge {
   label: string;
-  lightBg: string;
-  lightColor: string;
-  darkBg: string;
-  darkColor: string;
+  bg: string;
+  color: string;
+}
+
+export interface RecentSparkItem {
+  id: string;
+  emoji: string;
+  bg: string;
+  title: string;
+  subtitle: string;
 }
 
 export interface UserProfile {
@@ -26,19 +32,27 @@ export interface UserProfile {
   handle: string;
   verified: boolean;
   avatar: string;
+  photos: string[];
+  phone?: string;
   backdropColor: string;
+  tileGradient: [string, string];
+  distanceKm: string;
+  isOnline: boolean;
+  isFresh?: boolean;
+  isLooking?: boolean;
   bio: string;
   stats: {
-    shelfmates: string;
-    myShelf: string;
-    discussions: string;
-    listeningTime: string;
+    requests: string;
+    bumps: string;
+    fireworks: string;
+    onlineTime: string;
   };
   commonCount: number;
   mutualAvatars: string[];
   quotes: ProfileQuote[];
   lookingFor: LookingForBadge[];
   tags: string[];
+  recentSparks: RecentSparkItem[];
   isCurrentUser?: boolean;
 }
 
@@ -121,34 +135,34 @@ export const COVERS = {
   sunlit: coverSunlit,
 } as const;
 
-const SHARED_LOOKING_FOR: LookingForBadge[] = [
+const SPARK_LOOKING_FOR: LookingForBadge[] = [
+  { label: 'Chats', bg: '#ffe3f0', color: '#d1337a' },
+  { label: 'Dates', bg: '#ffe9d2', color: '#c55f0a' },
+  { label: 'Right now', bg: '#d6f5ee', color: '#0e9078' },
+  { label: 'Friends', bg: '#dbeefe', color: '#1272c4' },
+];
+
+const DEFAULT_RECENT_SPARKS: RecentSparkItem[] = [
   {
-    label: 'Deep chats',
-    lightBg: '#FFE3F0',
-    lightColor: '#D1337A',
-    darkBg: 'rgba(244, 91, 154, 0.18)',
-    darkColor: '#FF85BA',
+    id: 'sp-1',
+    emoji: '💌',
+    bg: '#ffe3f0',
+    title: 'Request from Kemi',
+    subtitle: '2 min ago · “nice shoes 👀”',
   },
   {
-    label: 'Slow dates',
-    lightBg: '#FFE9D2',
-    lightColor: '#C55F0A',
-    darkBg: 'rgba(240, 128, 48, 0.18)',
-    darkColor: '#FFA666',
+    id: 'sp-2',
+    emoji: '🫧',
+    bg: '#ffe9d2',
+    title: 'Bumped with Dayo',
+    subtitle: '14 min ago · 0.3 km away',
   },
   {
-    label: 'Late-night audio',
-    lightBg: '#D6F5EE',
-    lightColor: '#0E9078',
-    darkBg: 'rgba(46, 196, 182, 0.18)',
-    darkColor: '#5EE6D9',
-  },
-  {
-    label: 'Open vibes',
-    lightBg: '#DBEEFE',
-    lightColor: '#1272C4',
-    darkBg: 'rgba(56, 163, 241, 0.18)',
-    darkColor: '#6BC2FF',
+    id: 'sp-3',
+    emoji: '🎆',
+    bg: '#d6f5ee',
+    title: 'Fireworks from Tobi',
+    subtitle: '1 hr ago',
   },
 ];
 
@@ -156,55 +170,70 @@ export const PROFILES: Record<string, UserProfile> = {
   rodrimarcel01: {
     id: 'rodrimarcel01',
     name: 'Rodri Marcelo',
-    handle: '@Rodrimarcel01',
+    handle: '@rodrimarcel01',
     verified: true,
     avatar: AVATARS.rodri,
-    backdropColor: '#6E94C4',
-    bio: 'Always chasing stories 📚 that stay with me long after the last chapter. 🤯',
+    photos: [AVATARS.rodri, COVERS.sunlit, AVATARS.matta, COVERS.emerald],
+    phone: '+1 415 555 0142',
+    backdropColor: '#7f9dcb',
+    tileGradient: ['#ff7a59', '#ffb347'],
+    distanceKm: '0.1 km',
+    isOnline: true,
+    isFresh: true,
+    isLooking: true,
+    bio: 'Always chasing sparks 🔥 that linger long after the last text. 🤯',
     stats: {
-      shelfmates: '3.8k',
-      myShelf: '2k',
-      discussions: '4.8k',
-      listeningTime: '803h',
+      requests: '3.8k',
+      bumps: '2k',
+      fireworks: '4.8k',
+      onlineTime: '803h',
     },
     commonCount: 327,
     mutualAvatars: [AVATARS.clara, AVATARS.matt, AVATARS.matta],
     quotes: [
       {
         id: 'q1',
-        prompt: 'Honestly…',
-        quote: 'I am calm, but put on a late-night chapter and I will send a 4-minute voice note dissecting every pause.',
-        accent: '#7476F2',
+        prompt: 'I am calm, but…',
+        quote: 'Put on a late-night playlist and I will talk about dreams until 3am.',
+        accent: '#f5589e',
       },
       {
         id: 'q2',
-        prompt: 'My green flag',
-        quote: 'Starting completely unhurried — zero small talk, just one real thought worth staying up for.',
-        accent: '#F5E400',
+        prompt: 'Honestly',
+        quote: 'Quiet in crowded rooms, dangerously open once the banter starts.',
+        accent: '#fb8a2e',
       },
       {
         id: 'q3',
-        prompt: 'Lowkey',
-        quote: 'Quiet in crowded rooms, dangerously honest when someone asks a question nobody else thought to ask.',
-        accent: '#2EC4B6',
+        prompt: 'Green flag',
+        quote: 'Someone who steals the last bite of ramen without asking twice.',
+        accent: '#25c7a8',
       },
     ],
-    lookingFor: SHARED_LOOKING_FOR,
-    tags: ['🎧 Night owl', '🍜 Late-night ramen', '📚 Chapter notes', '🌶️ Honest takes'],
+    lookingFor: SPARK_LOOKING_FOR,
+    tags: ['🎧 Night owl', '🍜 Ramen runs', '🛹 Skater', '🌶️ Spicy takes'],
+    recentSparks: DEFAULT_RECENT_SPARKS,
   },
   mattpickford: {
     id: 'mattpickford',
     name: 'Matt Pickford',
-    handle: '@Mattpickford',
+    handle: '@mattpickford',
     verified: true,
     avatar: AVATARS.matt,
-    backdropColor: '#C87E3E',
-    bio: 'Slow mornings, late-night voice prompts ☕ and honest conversations that linger.',
+    photos: [AVATARS.matt, COVERS.emerald, AVATARS.rodri, COVERS.sunlit],
+    phone: '+1 415 555 0198',
+    backdropColor: '#7f9dcb',
+    tileGradient: ['#6c5ce7', '#a29bfe'],
+    distanceKm: '0.3 km',
+    isOnline: true,
+    isFresh: false,
+    isLooking: true,
+    bio: 'Slow mornings, late-night voice notes ☕ and chemistry that feels effortless.',
     stats: {
-      shelfmates: '2.4k',
-      myShelf: '940',
-      discussions: '1.9k',
-      listeningTime: '512h',
+      requests: '2.4k',
+      bumps: '940',
+      fireworks: '1.9k',
+      onlineTime: '512h',
     },
     commonCount: 184,
     mutualAvatars: [AVATARS.rodri, AVATARS.clara, AVATARS.matta],
@@ -212,32 +241,40 @@ export const PROFILES: Record<string, UserProfile> = {
       {
         id: 'q1',
         prompt: 'I am calm, but…',
-        quote: 'Give me good espresso and an unguarded story and I completely lose track of time.',
-        accent: '#F08030',
+        quote: 'Give me good espresso and zero small talk and I lose all track of time.',
+        accent: '#6c5ce7',
       },
       {
         id: 'q2',
-        prompt: 'Best chemistry',
-        quote: 'Laughing over something tiny before realizing an hour just vanished.',
-        accent: '#7476F2',
+        prompt: 'Lowkey',
+        quote: 'Notice the tiny details nobody else remembers the next morning.',
+        accent: '#2fa8f5',
       },
     ],
-    lookingFor: SHARED_LOOKING_FOR,
-    tags: ['☕ Espresso walks', '🎙️ Voice memos', '🌇 Golden hour', '💿 Vinyl'],
+    lookingFor: SPARK_LOOKING_FOR,
+    tags: ['☕ Espresso walks', '🎸 Acoustic', '🌇 Golden hour', '💿 Vinyl'],
+    recentSparks: DEFAULT_RECENT_SPARKS,
   },
   clararoy: {
     id: 'clararoy',
     name: 'Clara Roy',
-    handle: '@Clararoy',
+    handle: '@clararoy',
     verified: false,
     avatar: AVATARS.clara,
-    backdropColor: '#8B4A2B',
-    bio: 'Collecting chapters on growing, letting go, and finding quiet chemistry ✨',
+    photos: [AVATARS.clara, COVERS.sunlit, COVERS.emerald, AVATARS.matt],
+    phone: '+1 415 555 0175',
+    backdropColor: '#7f9dcb',
+    tileGradient: ['#00b894', '#55efc4'],
+    distanceKm: '0.5 km',
+    isOnline: true,
+    isFresh: true,
+    isLooking: false,
+    bio: 'Looking for honest warmth ✨ late drives and someone worth deleting apps for.',
     stats: {
-      shelfmates: '1.7k',
-      myShelf: '615',
-      discussions: '2.3k',
-      listeningTime: '419h',
+      requests: '1.7k',
+      bumps: '615',
+      fireworks: '2.3k',
+      onlineTime: '419h',
     },
     commonCount: 92,
     mutualAvatars: [AVATARS.matta, AVATARS.rodri, AVATARS.matt],
@@ -245,32 +282,40 @@ export const PROFILES: Record<string, UserProfile> = {
       {
         id: 'q1',
         prompt: 'I am calm, but…',
-        quote: 'When a sentence feels true, I underline it three times and remember who sent it.',
-        accent: '#F45B9A',
+        quote: 'Make me laugh at the wrong moment and you basically have my full attention.',
+        accent: '#25c7a8',
       },
       {
         id: 'q2',
         prompt: 'On my terms',
-        quote: 'Warmth first, labels later — the best connections sneak up on you.',
-        accent: '#38A3F1',
+        quote: 'Come mysterious or come completely open—just keep it real.',
+        accent: '#f5589e',
       },
     ],
-    lookingFor: SHARED_LOOKING_FOR,
-    tags: ['✨ Quiet chemistry', '🌧️ Rainy drives', '📖 Marginalia', '🍵 Matcha'],
+    lookingFor: SPARK_LOOKING_FOR,
+    tags: ['✨ Quiet chemistry', '🌧️ Rainy drives', '🍵 Matcha', '🦋 Spontaneous'],
+    recentSparks: DEFAULT_RECENT_SPARKS,
   },
   spixxjuanrrh0: {
     id: 'spixxjuanrrh0',
-    name: 'Matta Juan',
-    handle: '@Spixxjuanrrh0',
+    name: 'Jaxon Vale',
+    handle: '@jaxonvale',
     verified: true,
     avatar: AVATARS.matta,
-    backdropColor: '#5B7DB1',
-    bio: 'Always chasing stories 📚 that stay with me long after the last chapter. 🤯',
+    photos: [AVATARS.matta, COVERS.emerald, COVERS.sunlit, AVATARS.clara],
+    phone: '+1 415 555 0101',
+    backdropColor: '#7f9dcb',
+    tileGradient: ['#e84393', '#fd79a8'],
+    distanceKm: '0.1 km',
+    isOnline: true,
+    isFresh: true,
+    isLooking: true,
+    bio: 'Always chasing sparks 🔥 that linger long after the last text. 🤯',
     stats: {
-      shelfmates: '3.8k',
-      myShelf: '2k',
-      discussions: '4.8k',
-      listeningTime: '803h',
+      requests: '3.8k',
+      bumps: '2k',
+      fireworks: '4.8k',
+      onlineTime: '803h',
     },
     commonCount: 327,
     mutualAvatars: [AVATARS.rodri, AVATARS.clara, AVATARS.matt],
@@ -278,29 +323,67 @@ export const PROFILES: Record<string, UserProfile> = {
       {
         id: 'q1',
         prompt: 'I am calm, but…',
-        quote: 'Once the right conversation starts after midnight, good luck getting me to log off.',
-        accent: '#F5E400',
+        quote: 'Once the right midnight chat starts, good luck getting me to sleep.',
+        accent: '#f6f600',
       },
       {
         id: 'q2',
-        prompt: 'Anonymous or open',
-        quote: 'Voice says everything a polished photo hides — start with how you think.',
-        accent: '#7476F2',
+        prompt: 'Real talk',
+        quote: 'Eye contact and timing beat rehearsed pickup lines every single night.',
+        accent: '#f5589e',
       },
       {
         id: 'q3',
         prompt: 'Currently',
-        quote: 'Protecting quiet space for the rare people who feel effortless to talk to.',
-        accent: '#2EC4B6',
+        quote: 'Down for an impromptu ramen run or rooftop view right now.',
+        accent: '#25c7a8',
       },
     ],
-    lookingFor: SHARED_LOOKING_FOR,
-    tags: ['🎧 Midnight chapters', '🌙 Calm energy', '💬 Deep banter', '✨ Real vibes'],
+    lookingFor: SPARK_LOOKING_FOR,
+    tags: ['🎧 Night owl', '🍜 Ramen runs', '🛹 Skater', '🌶️ Spicy takes'],
+    recentSparks: DEFAULT_RECENT_SPARKS,
     isCurrentUser: true,
   },
 };
 
 export const CURRENT_USER = PROFILES.spixxjuanrrh0;
+
+const NEARBY_SEED = [
+  { name: 'Jaxon', avatar: AVATARS.matta, base: PROFILES.spixxjuanrrh0, pal: ['#ff7a59', '#ffb347'], km: '0.1 km', online: true, fresh: true, looking: true },
+  { name: 'Kofi', avatar: AVATARS.rodri, base: PROFILES.rodrimarcel01, pal: ['#6c5ce7', '#a29bfe'], km: '0.3 km', online: false, fresh: true, looking: false },
+  { name: 'Dayo', avatar: AVATARS.matt, base: PROFILES.mattpickford, pal: ['#00b894', '#55efc4'], km: '0.4 km', online: true, fresh: false, looking: true },
+  { name: 'Tobi', avatar: AVATARS.clara, base: PROFILES.clararoy, pal: ['#e84393', '#fd79a8'], km: '0.7 km', online: true, fresh: true, looking: true },
+  { name: 'Zane', avatar: AVATARS.rodri, base: PROFILES.rodrimarcel01, pal: ['#0984e3', '#74b9ff'], km: '1.0 km', online: false, fresh: false, looking: true },
+  { name: 'Remy', avatar: AVATARS.matt, base: PROFILES.mattpickford, pal: ['#fdcb6e', '#e17055'], km: '1.3 km', online: true, fresh: true, looking: false },
+  { name: 'Ade', avatar: AVATARS.matta, base: PROFILES.spixxjuanrrh0, pal: ['#ff7a59', '#ffb347'], km: '1.6 km', online: true, fresh: false, looking: true },
+  { name: 'Kemi', avatar: AVATARS.clara, base: PROFILES.clararoy, pal: ['#6c5ce7', '#a29bfe'], km: '1.9 km', online: false, fresh: true, looking: false },
+  { name: 'Leo', avatar: AVATARS.rodri, base: PROFILES.rodrimarcel01, pal: ['#00b894', '#55efc4'], km: '2.2 km', online: true, fresh: false, looking: true },
+  { name: 'Niko', avatar: AVATARS.matt, base: PROFILES.mattpickford, pal: ['#e84393', '#fd79a8'], km: '2.5 km', online: true, fresh: true, looking: true },
+  { name: 'Sade', avatar: AVATARS.clara, base: PROFILES.clararoy, pal: ['#0984e3', '#74b9ff'], km: '2.8 km', online: false, fresh: false, looking: false },
+  { name: 'Imo', avatar: AVATARS.matta, base: PROFILES.spixxjuanrrh0, pal: ['#fdcb6e', '#e17055'], km: '3.1 km', online: true, fresh: true, looking: true },
+  { name: 'Milo', avatar: AVATARS.matt, base: PROFILES.mattpickford, pal: ['#ff7a59', '#ffb347'], km: '3.4 km', online: true, fresh: false, looking: true },
+  { name: 'Vera', avatar: AVATARS.clara, base: PROFILES.clararoy, pal: ['#6c5ce7', '#a29bfe'], km: '3.7 km', online: false, fresh: true, looking: false },
+  { name: 'Soren', avatar: AVATARS.rodri, base: PROFILES.rodrimarcel01, pal: ['#00b894', '#55efc4'], km: '4.0 km', online: true, fresh: false, looking: true },
+];
+
+export const NEARBY_PROFILES: UserProfile[] = NEARBY_SEED.map((item, idx) => ({
+  ...item.base,
+  id: `nearby-${idx}-${item.name.toLowerCase()}`,
+  name: item.name,
+  handle: `@${item.name.toLowerCase()}`,
+  avatar: item.avatar,
+  photos: [
+    item.avatar,
+    idx % 2 === 0 ? COVERS.sunlit : COVERS.emerald,
+    idx % 2 === 0 ? COVERS.emerald : COVERS.sunlit,
+    item.base.photos[2] || item.avatar,
+  ],
+  tileGradient: item.pal as [string, string],
+  distanceKm: item.km,
+  isOnline: item.online,
+  isFresh: item.fresh,
+  isLooking: item.looking,
+}));
 
 export const AUDIO_STORIES: Record<string, AudioStory> = {
   echoes: {
@@ -384,7 +467,7 @@ const DEFAULT_COMMENTS: DiscussionComment[] = [
       },
       {
         id: 'reply-2',
-        authorName: 'Matta Juan',
+        authorName: 'Jaxon Vale',
         authorAvatar: AVATARS.matta,
         text: 'Anyone else think the quiet pauses stole the whole scene?',
         isMuted: true,
